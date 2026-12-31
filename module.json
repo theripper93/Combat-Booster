@@ -33,6 +33,7 @@
   "id": "combatbooster",
   "compatibility": {
     "minimum": "14",
-    "verified": "14"
+    "verified": "14",
+    "maximum": "14"
   }
 }

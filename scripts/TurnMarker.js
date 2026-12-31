@@ -78,10 +78,6 @@ class TurnMarker {
     }
 
     Destroy(reallyDestroy) {
-        if (this.token) {
-            let child = this.token.children.find((c) => c.name === this.containerName);
-            this.token.removeChild(child);
-        }
         this.sprite.reallyDestroy = reallyDestroy;
         this.sprite.destroy();
         this.container.destroy();
@@ -92,8 +88,8 @@ class TurnMarker {
         if (this.container._destroyed) return;
         this.container.x = this.token.w / 2;
         this.container.y = this.token.h / 2;
-        this.sprite.width = canvas.dimensions.size * 1.4 * this.scale * this.tokenScale;
-        this.sprite.height = canvas.dimensions.size * 1.4 * this.scale * this.tokenScale;
+        const size = canvas.dimensions.size * 1.4 * this.scale * this.tokenScale;
+        this.sprite.width = this.sprite.height = size;
     }
 
     MoveToCombatant() {
@@ -107,12 +103,26 @@ class TurnMarker {
     }
 
     get tokenScale() {
-        if (this.ignoreScale) {
-            return Math.max(this.token.document.width, this.token.document.height);
-        } else {
-            return Math.max(this.token.document.width, this.token.document.height) * ((Math.abs(this.token.document.texture.scaleX) + Math.abs(this.token.document.texture.scaleY)) / 2);
-        }
+        const { document, mesh, ring } = this.token;
+        const size = Math.max(document.width, document.height);
+        if (this.ignoreScale) return size;
+
+        const { fit, scaleX, scaleY } = document.texture;
+        const fallback = size * (Math.abs(scaleX) + Math.abs(scaleY)) / 2;
+        if (!mesh?.texture?.valid || !mesh.width || !mesh.height) return fallback;
+
+        const { width, height } = document.getSize();
+        let sx = width / mesh.texture.width;
+        let sy = height / mesh.texture.height;
+        if (fit === "contain") sx = sy = Math.min(sx, sy);
+        else if (fit === "cover") sx = sy = Math.max(sx, sy);
+        else if (fit === "width") sy = sx;
+        else if (fit === "height") sx = sy;
+
+        const adjustment = this.token.hasDynamicRing && CONFIG.Token.ring.isGridFitMode ? ring.subjectScaleAdjustment : 1;
+        return size * (Math.abs(mesh.scale.x / sx) + Math.abs(mesh.scale.y / sy)) / (2 * adjustment);
     }
+
     get tokenId() {
         return this.token?.id;
     }
@@ -179,13 +189,8 @@ class StartTurnMarker extends TurnMarker {
         super();
         if (this.container.destroyed) return;
         this.container.alpha = 0.5;
-        this._visible = false;
-        const _this = this;
-        this._currentPosition = { x: 0, y: 0 };
         Object.defineProperty(this.container, "visible", {
-            get() {
-                return game.combat?.started && (_this._visible || this.token?.isOwner);
-            },
+            get: () => game.combat?.started && this._visible,
         });
     }
 
@@ -203,7 +208,14 @@ class StartTurnMarker extends TurnMarker {
         function Animate() {
             if (_this.sprite._destroyed || !_this.sprite) {
                 canvas.app.ticker.remove(Animate);
-                if (!_this.sprite.reallyDestroy) new _this.TM_Class();
+                if (!_this.sprite.reallyDestroy) {
+                    const marker = new StartTurnMarker();
+                    if (marker.token && marker.token === _this.token) {
+                        marker._currentPosition = _this._currentPosition;
+                        marker._visible = _this._visible;
+                        marker.Update();
+                    }
+                }
             }
         }
         canvas.app.ticker.add(Animate);
@@ -212,37 +224,19 @@ class StartTurnMarker extends TurnMarker {
     Move(token) {
         this.token = token;
         if (!token) return;
-        canvas.primary.addChild(this.container);
-        this.Update();
-        this.container.x = token.center.x;
-        this.container.y = token.center.y;
-        this._currentPosition = { x: token.center.x, y: token.center.y };
+        if (this.container.parent !== canvas.primary) canvas.primary.addChild(this.container);
+        const { x, y } = token.center;
+        this._currentPosition = { x, y };
         this._visible = token.isVisible;
+        this.Update();
     }
 
     Update() {
         super.Update();
-        canvas.primary.addChild(this.container);
-        if (this._currentPosition) {
-            this.container.x = this._currentPosition.x;
-            this.container.y = this._currentPosition.y;
-        }
+        this.container.position.copyFrom(this._currentPosition);
     }
 
     get containerName() {
         return "CBStartTurnMarker";
-    }
-
-    get TM_Class() {
-        return NextTurnMarker;
-    }
-
-    MoveToCombatant() {
-        const token = canvas.tokens.get(game.combat?.combatant?.token?.id);
-        if (token && this.id !== token.id) {
-            this.Move(token);
-        } else if (!token) {
-            this.Destroy(true);
-        }
     }
 }

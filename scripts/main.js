@@ -58,13 +58,11 @@ Hooks.on("updateCombat", function () {
   regenerateMarkers();
 });
 
-Hooks.on("updateToken", function (token, updates) {
-  if (token.id === canvas.tokens.CBTurnMarker?.token?.id) {
-    if ("texture" in updates || "width" in updates || "height" in updates) {
-      canvas.tokens.CBTurnMarker.Update();
-      canvas.tokens.CBNextTurnMarker?.Update();
-      canvas.tokens.CBStartTurnMarker?.Update();
-    }
+Hooks.on("refreshToken", function (token, flags) {
+  if (!flags.refreshSize && !flags.refreshMesh) return;
+  const { CBTurnMarker, CBNextTurnMarker, CBStartTurnMarker } = canvas.tokens;
+  for (const marker of [CBTurnMarker, CBNextTurnMarker, CBStartTurnMarker]) {
+    if (marker?.token === token) marker.Update();
   }
 });
 
